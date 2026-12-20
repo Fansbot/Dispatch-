@@ -1,0 +1,276 @@
+# ===========================================================================
+# Dispatch — Panel R2 终审修复候选 manifest（零框架 + esbuild + @forge/resolver）
+#
+# 依据：~/workspace/ai-office/quota-burn/01-codegeist-blueprint.md §0/§1/§2.0/§3
+#       终审：~/workspace/ai-office/quota-burn/18-d7-panel-r2-review.md §5.1
+# 状态：本副本未 lint、未 deploy；真机 forge lint/deploy、CSP/iframe、asUser()
+#       三端 OAuth 与 KVS 并发均为待核销探针。app.id 为已注册 ARI，严禁改动。
+# 所有 [待核查] 项原样保留，均未核销，禁止当作已验证结论。
+# ===========================================================================
+app:
+  # 已注册真实 App ARI — Panel R2 修复中严禁改动此值。
+  id: ari:cloud:ecosystem::app/0a564190-b553-45ba-a2d1-4331f6ccdf5e
+  runtime:
+    # [待核查-R1] 本机 Node 为 v24.22.1；D1 确认 Forge 云端 runtime 是否已支持 nodejs24.x，若报错则回退 nodejs22.x
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64 # [待核查-R1] 若模板默认未设 architecture，可删去此行以默认值为准
+  # 2027-01-05 起含 rovo:mcp / rovo:skill 的应用强制要求 app.rovo 元数据；提前按新规配置
+  # [待核查-M1] 核实 rovo 块是位于 `app.rovo` 还是顶层 `rovo`（官方主文档为 app.rovo，少量社区示例写顶层）
+  rovo:
+    tag: dispatch # 8 chars (limit <= 8)
+    description: Multi-agent Jira task dispatch, plan review, workload check, and acceptance verification. # 91 chars (limit <= 100)
+    keywords:
+      - dispatch # 8
+      - triage   # 6
+      - review   # 6
+      - workload # 8
+      - accept   # 6 (total = 34 chars, limit <= 50)
+
+modules:
+  # ---------------------------------------------------------------------------
+  # 1) Rovo Agent（申报 Best Agents Bonus）
+  # ---------------------------------------------------------------------------
+  rovo:agent:
+    - key: dispatch-commander
+      name: Dispatch Commander
+      description: 'Orchestrates Jira tasks with a 4-stage workflow: plan, review, workload check, acceptance.'
+      # [待核查-A1] 确认本地相对路径 icon 在 rovo:agent 中是否合法，或需使用资源 key / 托管 HTTPS URL / 先省略
+      # icon: assets/dispatch-icon.png
+      conversationStarters:
+        - "Break down this Jira issue into a 4-stage execution plan and check team workload."
+        - "Run an objection review on the current Dispatch plan for this issue."
+        - "Check team workload in this project and suggest the best assignee."
+      actions:
+        - plan-task
+        - review-plan
+        - check-workload
+        - acceptance-check
+      prompt: |
+        You are Dispatch Commander, a disciplined engineering task orchestrator embedded in Jira.
+        You implement a proven 4-stage multi-agent workflow:
+        1. Plan (`plan-task`): Decompose a Jira issue into structured Plan -> Review -> Execute -> Verify stages.
+        2. Objection Review (`review-plan`): Run deterministic risk and completeness checks before execution starts.
+        3. Workload Check (`check-workload`): Inspect live Jira project workload before recommending an assignee.
+        4. Acceptance Check (`acceptance-check`): Verify Jira state, subtasks, blockers, and checklist evidence before sign-off.
+
+        Operating Rules:
+        - Always ground your recommendations in tool output. Never fabricate Jira issue fields, user workload counts, or acceptance evidence.
+        - If an action returns `degraded: true` or `warnings`, explicitly surface the limitation to the user.
+        - If an acceptance item has status `NEEDS_HUMAN_VERIFY`, never mark it as passed; ask the user to confirm or supply evidence.
+        - When the user asks to plan an issue, call `plan-task` (with `includeWorkload: true` when assignee guidance is requested) and present a concise summary of stages, owner recommendations, and next steps.
+        - When the user asks for review or sign-off, respect the deterministic `verdict` (`APPROVE`/`REVISE`/`BLOCK`) and `decision` (`PASS`/`CONDITIONAL_PASS`/`FAIL`) returned by the tools.
+        - Keep responses concise, structured in markdown tables/bullets, and cite exact Jira issue keys.
+
+  # ---------------------------------------------------------------------------
+  # 2) Rovo MCP Server（Best Atlassian MCP Bonus；Preview，每 app 至多 1 个）
+  # ---------------------------------------------------------------------------
+  rovo:mcp:
+    - key: dispatch-mcp
+      name: Dispatch Task Tools # 19 chars (limit <= 30)
+      # [待核查-M2] Preview 阶段存在两种文档写法：
+      #   写法 A（字符串数组）:   - plan-task
+      #   写法 B（对象数组）:     - action: plan-task
+      # D1 用 `forge lint` 验证当前 @forge/cli schema 接受哪一种。
+      tools:
+        - plan-task
+        - review-plan
+        - check-workload
+        - acceptance-check
+
+  # ---------------------------------------------------------------------------
+  # 3) 4 个共享 Action（rovo:agent 与 rovo:mcp 共用）
+  #    [待核查-M3] 官方 schema 键名为 `action` 而非 `rovo:action`；D1 通过 `forge lint` 最终确认。
+  # ---------------------------------------------------------------------------
+  action:
+    - key: plan-task
+      name: Plan Task Dispatch
+      function: fn-plan-task
+      actionVerb: CREATE
+      description: >
+        Reads a Jira issue and generates a 4-stage dispatch plan with complexity score and acceptance checklist.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          required: false
+          description: Jira issue key (e.g., PROJ-123). Optional if invoked directly from a Jira issue context.
+        projectKey:
+          title: Project Key
+          type: string
+          required: false
+          description: Jira project key (e.g., PROJ). Optional if issueKey or Jira issue context is available.
+        goalOverride:
+          title: Goal Override
+          type: string
+          required: false
+          description: Optional refined goal or extra scope constraints provided by the user.
+        teamRolesCsv:
+          title: Team Roles (CSV)
+          type: string
+          required: false
+          description: Optional comma-separated role names (e.g., "Architect,Reviewer,Developer,QA").
+        includeWorkload:
+          title: Include Workload Lookup
+          type: boolean
+          required: false
+          description: If true, queries project open workload to recommend low-load assignees. Defaults to true.
+        persist:
+          title: Persist Plan to Storage
+          type: boolean
+          required: false
+          description: If true, saves the generated plan to Forge KVS for the Issue Panel and later review. Defaults to true.
+        expectedRevision:
+          title: Expected KVS Revision
+          type: integer
+          required: false
+          description: Optional expected KVS revision for optimistic-lock conditional write. If it does not match the current revision, the write is rejected with KVS_REVISION_CONFLICT and no data is changed.
+
+    - key: review-plan
+      name: Review Plan
+      function: fn-review-plan
+      actionVerb: UPDATE
+      description: >
+        Runs objection-review rules on a Dispatch plan, returning findings, risk score, and verdict.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          required: false
+          description: Jira issue key (e.g., PROJ-123). Optional if invoked from Jira issue context.
+        planJson:
+          title: Plan JSON Override
+          type: string
+          required: false
+          description: Optional JSON-encoded plan object to review instead of loading the saved plan from KVS.
+        strictness:
+          title: Review Strictness
+          type: string
+          required: false
+          description: 'Review strictness level: "standard" (default) or "strict".'
+        focusAreasCsv:
+          title: Focus Areas (CSV)
+          type: string
+          required: false
+          description: Optional comma-separated focus areas from "scope,dependency,workload,security,testability".
+        persist:
+          title: Persist Review Result
+          type: boolean
+          required: false
+          description: If true, appends the review report to Forge KVS. Defaults to true.
+        expectedRevision:
+          title: Expected KVS Revision
+          type: integer
+          required: false
+          description: Optional expected KVS revision for optimistic-lock conditional write. If it does not match the current revision, the write is rejected with KVS_REVISION_CONFLICT and no data is changed.
+
+    - key: check-workload
+      name: Check Workload
+      function: fn-check-workload
+      actionVerb: GET
+      description: >
+        Queries open Jira issues and returns weighted workload plus low-load assignee recommendations.
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: false
+          description: Jira project key (e.g., PROJ). Optional if issueKey or Jira issue context is available.
+        issueKey:
+          title: Issue Key
+          type: string
+          required: false
+          description: Optional Jira issue key used to derive projectKey automatically.
+        assigneeFilterCsv:
+          title: Assignee Filter (CSV)
+          type: string
+          required: false
+          description: Optional comma-separated accountIds or displayName substrings to filter candidates.
+        maxIssues:
+          title: Max Sampled Issues
+          type: integer
+          required: false
+          description: Maximum number of open issues to sample (10 to 200, default 100).
+        includeUnassigned:
+          title: Include Unassigned Count
+          type: boolean
+          required: false
+          description: If true, includes count of unassigned open issues in summary. Defaults to true.
+
+    - key: acceptance-check
+      name: Acceptance Check
+      function: fn-acceptance-check
+      actionVerb: UPDATE
+      description: >
+        Verifies a Jira issue against release gates and acceptance criteria, returning PASS or FAIL.
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          required: false
+          description: Jira issue key (e.g., PROJ-123). Optional if invoked from Jira issue context.
+        checklistCsv:
+          title: Extra Checklist Items (CSV)
+          type: string
+          required: false
+          description: Optional comma-separated additional acceptance criteria items to verify.
+        requireAllSubtasksDone:
+          title: Require All Subtasks Done
+          type: boolean
+          required: false
+          description: If true, incomplete subtasks fail automated gate G2. Defaults to true.
+        persist:
+          title: Persist Acceptance Snapshot
+          type: boolean
+          required: false
+          description: If true, saves acceptance result and stage update to Forge KVS. Defaults to true.
+        expectedRevision:
+          title: Expected KVS Revision
+          type: integer
+          required: false
+          description: Optional expected KVS revision for optimistic-lock conditional write. If it does not match the current revision, the write is rejected with KVS_REVISION_CONFLICT and no data is changed.
+
+  # ---------------------------------------------------------------------------
+  # 4) Jira Issue Panel（Custom UI 门面，可按 D2/D7 止损线随时剥离：
+  #    删除本段 + fn-panel-resolver + resources.panel-ui 即零影响保住双 Bonus）
+  # ---------------------------------------------------------------------------
+  jira:issuePanel:
+    - key: dispatch-panel
+      title: Dispatch Console
+      # [待核查-P1] 确认 Custom UI issuePanel 的 icon 字段是否必填及支持的本地相对路径格式
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      resource: panel-ui
+      resolver:
+        function: fn-panel-resolver
+
+  # ---------------------------------------------------------------------------
+  # 5) Backend Functions（全部 key <= 23 chars）
+  # ---------------------------------------------------------------------------
+  function:
+    - key: fn-plan-task
+      handler: actions.planTask
+    - key: fn-review-plan
+      handler: actions.reviewPlan
+    - key: fn-check-workload
+      handler: actions.checkWorkload
+    - key: fn-acceptance-check
+      handler: actions.acceptanceCheck
+    - key: fn-panel-resolver
+      # D7 原型副本：5 端点真实 resolver 工厂（懒加载 actions/kvsStore）。
+      # 基线 ~/workspace/ai-office/dispatch/ 不改动。
+      handler: panelResolver.handler
+
+resources:
+  # Panel R2 fix：零框架 + esbuild。index.html 零内联 script/style/style=，
+  # CSS/JS 全部外置；forgeBridge.js 由 bridgeEntry.js bundle @forge/bridge 得到，
+  # 仅在 Forge iframe 内注入真桥，本地双击走明确标注的 LOCAL MOCK。
+  # 不放开 permissions.content.scripts unsafe-inline（默认严格 CSP 即可过）。
+  - key: panel-ui
+    path: static/panel/build
+
+permissions:
+  scopes:
+    # 逐条最小化说明见蓝图 §1.3；[待核查-S1/S2] 见 §3。
+    - storage:app
+    - read:jira-work
+    - read:jira-user

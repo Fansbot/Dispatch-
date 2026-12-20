@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dispatch Console — D7 Panel</title>
+<!--
+  Dispatch Console — D7 standalone interaction console.
+  Zero inline script/style blocks and zero inline style attributes (Forge CSP-safe).
+  CSS lives in panel.css; UI logic in panelApp.js (UMD libs loaded first).
+  forgeBridge.js bundles @forge/bridge (esbuild) and only wires the real bridge
+  inside a Forge iframe; local double-click stays an explicitly labelled LOCAL MOCK.
+-->
+<link rel="stylesheet" href="./panel.css" />
+</head>
+<body>
+<div id="demo-banner" role="alert" aria-live="polite"></div>
+<div id="app" class="wrap">
+  <div class="skeleton" role="status" aria-live="polite">
+    <div class="sk-row"><span class="sk-block sk-logo"></span><span class="sk-line sk-title"></span></div>
+    <div class="sk-line"></div><div class="sk-line short"></div>
+    <div class="sk-card"></div><div class="sk-card"></div>
+    <div class="sk-text">Loading Dispatch Console&hellip;</div>
+  </div>
+</div>
+<script src="./forgeBridge.js"></script>
+<script src="./panelState.js"></script>
+<script src="./evidenceCard.js"></script>
+<script src="./loadGate.js"></script>
+<script src="./panelMock.js"></script>
+<script src="./panelDemo.js"></script>
+<script src="./demoSeedData.js"></script>
+<script src="./panelApp.js"></script>
+</body>
+</html>

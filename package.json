@@ -1,0 +1,27 @@
+{
+  "name": "dispatch",
+  "version": "0.4.0-panel-r2fix",
+  "private": true,
+  "description": "Dispatch: review-first, read-only four-stage workflow for Jira Cloud on Atlassian Forge (Rovo Agent + Rovo MCP Preview + Custom UI Issue Panel).",
+  "scripts": {
+    "test": "node scripts/static-guard.js && node --test",
+    "test:smoke": "node --test test/smoke.test.js",
+    "guard": "node scripts/static-guard.js",
+    "build:panel": "node scripts/build-panel.js",
+    "demo": "node scripts/serve-panel-demo.js",
+    "generate:demo-seed": "node scripts/generate-demo-seed.js",
+    "check:demo-seed": "node scripts/generate-demo-seed.js --check"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/kvs": "^2.1.4",
+    "@forge/resolver": "^2.0.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
