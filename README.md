@@ -66,7 +66,7 @@ dispatch/
 Run from the package root containing `manifest.yml` and `package.json`:
 
 ```sh
-cd dispatch
+cd Dispatch-
 npm ci
 npm run build:panel
 npm test
@@ -75,7 +75,7 @@ npm test
 Launch the local read-only Custom UI preview (no Jira site or Forge credentials required):
 
 ```sh
-cd dispatch
+cd Dispatch-
 npm run demo
 # Open http://127.0.0.1:4173 in your browser
 ```
@@ -83,7 +83,7 @@ npm run demo
 Verify deterministic demo seed integrity:
 
 ```sh
-cd dispatch
+cd Dispatch-
 npm run check:demo-seed
 ```
 
@@ -105,8 +105,9 @@ These are roadmap items, not shipped features. No effectiveness claims are made 
 
 ## For Judges
 
-- **Demo Site (Primary)**: [TO CONFIRM]
-- **Demo Site (Backup)**: [TO CONFIRM]
+- **Installation**: Use the installation link in the Devpost submission to install Dispatch into any Jira Cloud site.
+- **Walkthrough Video**: https://youtu.be/Vdn86nohr4U
+- **Demo Site**: https://one-atlas-thuz.atlassian.net (Jira Cloud site; Atlassian login and site access required — the video above shows the full walkthrough without login.)
 - **Finding the Panel in Jira**: Jira Issue Panels are collapsed by default on first open—click **Apps → Dispatch Console** directly under the issue summary to expand the panel, or invoke `Dispatch Commander` in Rovo Chat / `dispatch-mcp` via **Rovo MCP (Preview)**.
 - **Local Verification**: `npm test` runs static guardrails (`scripts/static-guard.js`) and **147/147 local mocked tests** covering all 4 action envelopes, KVS optimistic locking, red-line overload gating, `evidenceCard` generation, `MC-*` anti-greenwashing, and Custom UI build integrity.
 
